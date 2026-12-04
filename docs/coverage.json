@@ -1,0 +1,12 @@
+{
+  "start": "2011-01-03",
+  "end": "2026-11-30",
+  "daily_rows": 195709,
+  "price_symbols": 56,
+  "sessions": 4001,
+  "filings_found": 719,
+  "filings_parsed": 719,
+  "signal_rows": 719,
+  "signal_tickers": 54,
+  "errors": 0
+}
