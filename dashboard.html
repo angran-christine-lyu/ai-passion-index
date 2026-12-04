@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Passion Index</title>
+<style>
+:root{color-scheme:dark;--bg:#101416;--panel:#181e21;--line:#313a3e;--ink:#eaf0ef;--muted:#a4b5ba;--green:#8ce5ba}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}main{width:min(1120px,94vw);margin:48px auto}h1,h2,p{margin:0}h1{font-size:clamp(38px,7vw,78px);line-height:1.06;letter-spacing:-.055em}h2{font-size:21px;letter-spacing:-.02em}p,small{color:var(--muted)}header p{margin-top:14px}.label{display:inline-block;color:var(--green);border:1px solid var(--line);padding:4px 10px;border-radius:5px;margin-bottom:17px;font:13px ui-monospace,monospace}.panel,.metric{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:28px 0 12px}.metric strong{font-size:27px;display:block;margin-top:5px;font-variant-numeric:tabular-nums}.panel{margin-bottom:12px}.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}button,select,a{color:var(--ink);background:#222a2e;border:1px solid var(--line);padding:6px 10px;font:inherit;border-radius:5px}a{text-decoration:none}input{accent-color:var(--green)}button{cursor:pointer}canvas{display:block;width:100%;height:290px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 12px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted)}th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}.legend{display:flex;gap:15px;flex-wrap:wrap;margin:4px 0}.legend label{white-space:nowrap}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){main{margin-top:25px}.split{grid-template-columns:1fr}.panel{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="label" id="label"></span><h1>AI Passion Index</h1><p id="subtitle"></p><p id="coverage"></p></header>
+<section class="grid" id="metrics" aria-label="Net strategy metrics"></section>
+<section class="panel">
+<div class="bar"><h2>Backtest · Indexed performance</h2><label>Window <select id="window"><option value="0">Full history</option><option value="1260">Last 5 years</option><option value="756">Last 3 years</option><option value="252">Last 252 sessions</option><option value="63">Last 63 sessions</option></select></label></div>
+<div class="legend" id="legend"></div>
+<canvas id="chart" role="img" aria-label="Net and gross index performance against SPY and QQQ"></canvas>
+<p><small id="cost"></small></p>
+</section>
+<section class="panel"><h2>Full-history performance</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Series</th><th scope="col">Total return</th><th scope="col">Annualized vol.</th><th scope="col">Sharpe</th><th scope="col">Max drawdown</th></tr></thead><tbody id="comparison"></tbody></table></div>
+<details><summary>Calendar-year returns</summary><div class="scroll">
+<table><thead><tr><th scope="col">Year</th><th scope="col">AI index net</th><th scope="col">SPY</th><th scope="col">QQQ</th></tr></thead><tbody id="annual"></tbody></table>
+</div></details>
+</section>
+<section class="panel">
+<div class="bar"><div><h2>Target stock bucket</h2><p id="reference"></p></div><div><label>Segment <select id="segment"><option value="">All segments</option></select></label> <button id="download">Download CSV</button></div></div>
+<div class="scroll"><table><thead><tr><th scope="col">Ticker</th><th scope="col">Segment</th><th scope="col">Weight</th><th scope="col">Score</th><th scope="col">Exposure</th><th scope="col">Attention</th><th scope="col">Acceleration</th><th scope="col">ADV20</th><th scope="col">Signal available</th></tr></thead><tbody id="targets"></tbody></table></div>
+</section>
+<div class="split">
+<section class="panel"><h2>Target segment weights</h2><table><thead><tr><th scope="col">Segment</th><th scope="col">Weight</th></tr></thead><tbody id="segments"></tbody></table></section>
+<section class="panel"><h2>Recent rebalances</h2><table><thead><tr><th scope="col">Reference</th><th scope="col">Execution</th><th scope="col">Traded / NAV</th></tr></thead><tbody id="rebalances"></tbody></table></section>
+</div>
+</main>
+<script type="application/json" id="data">$payload</script>
+<script>
+const data = JSON.parse(document.querySelector('#data').textContent);
+const get = id => document.getElementById(id);
+const pct = n => (n * 100).toFixed(2) + '%';
+const decimal = n => n == null ? '—' : n.toFixed(2);
+const chart = get('chart');
+const colors = {net:'#8ce5ba', gross:'#f4ca78', SPY:'#90adfb', QQQ:'#d5a9ed'};
+const names = {net:'AI index net', gross:'AI index gross', SPY:'SPY', QQQ:'QQQ'};
+const controls = {};
+const segments = new Map();
+for (const row of data.targets) {
+  segments.set(row.segment, (segments.get(row.segment) || 0) + row.target_weight);
+}
+get('label').textContent = data.label;
+get('subtitle').textContent = 'Monthly US equity basket · ' + data.series[0].date + ' to ' + data.series.at(-1).date + ' · SPY and QQQ benchmarks';
+if (data.coverage) {
+  const c = data.coverage;
+  if (data.first_equity_execution) {
+    get('window').add(new Option('Since first equity allocation', 'equity'));
+  }
+  get('coverage').textContent = c.daily_rows.toLocaleString() + ' daily bars · ' +
+    c.price_symbols + ' symbols incl. benchmarks · ' + c.filings_parsed +
+    ' parsed SEC filings · First equity allocation ' + (data.first_equity_execution || 'none');
+}
+get('reference').textContent = 'Reference close ' + data.targets[0].reference_date + ' · Target for next session close';
+get('cost').textContent = (data.coverage ? 'Current thematic watchlist replay · Survivorship and hindsight bias · ' : '') + data.cost_bps + ' bps per dollar traded · Window views start at 100 · Headline metrics use full history';
+for (const [label, value] of Object.entries({
+  'Net total return': pct(data.metrics.net.total_return),
+  'Annualized vol.': pct(data.metrics.net.vol),
+  'Sharpe (excl. launch)': decimal(data.metrics.net.sharpe),
+  'Maximum drawdown': pct(data.metrics.net.drawdown)
+})) {
+  const card = document.createElement('div');
+  card.className = 'metric';
+  const title = document.createElement('small');
+  const number = document.createElement('strong');
+  title.textContent = label;
+  number.textContent = value;
+  card.append(title, number);
+  get('metrics').append(card);
+}
+for (const [key, name] of Object.entries(names)) {
+  const label = document.createElement('label');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = key !== 'gross';
+  box.addEventListener('change', draw);
+  label.style.color = colors[key];
+  label.append(box, ' ' + name);
+  get('legend').append(label);
+  controls[key] = box;
+}
+function draw() {
+  const width = chart.clientWidth;
+  const height = chart.clientHeight;
+  if (width < 1) return;
+  const scale = window.devicePixelRatio || 1;
+  chart.width = width * scale;
+  chart.height = height * scale;
+  const ctx = chart.getContext('2d');
+  ctx.scale(scale, scale);
+  const period = get('window').value;
+  const rows = period === 'equity'
+    ? data.series.filter(row => row.date >= data.first_equity_execution)
+    : data.series.slice(-Number(period));
+  const rebase = period !== '0';
+  const keys = Object.keys(names).filter(key => controls[key].checked);
+  const level = (row, key) => rebase ? row[key] * 100 / rows[0][key] : row[key];
+  const values = rows.flatMap(row => keys.map(key => level(row, key)));
+  const bottom = Math.min(100, ...values) - 2;
+  const top = Math.max(100, ...values) + 2;
+  const x = i => 48 + i * (width - 65) / Math.max(1, rows.length - 1);
+  const y = value => 12 + (top - value) * (height - 42) / (top - bottom);
+  ctx.font = '11px system-ui';
+  for (let i = 0; i < 5; i++) {
+    const v = bottom + i * (top - bottom) / 4;
+    ctx.strokeStyle = '#313a3e';
+    ctx.fillStyle = '#a4b5ba';
+    ctx.beginPath();
+    ctx.moveTo(48, y(v));
+    ctx.lineTo(width - 17, y(v));
+    ctx.stroke();
+    ctx.fillText(v.toFixed(0), 8, y(v) + 3);
+  }
+  ctx.fillText(rows[0].date, x(0), height - 6);
+  ctx.textAlign = 'right';
+  ctx.fillText(rows.at(-1).date, x(rows.length - 1), height - 6);
+  for (const key of keys) {
+    ctx.beginPath();
+    ctx.strokeStyle = colors[key];
+    ctx.lineWidth = 2;
+    rows.forEach((row, i) => {
+      const value = level(row, key);
+      if (i === 0) ctx.moveTo(x(i), y(value));
+      else ctx.lineTo(x(i), y(value));
+    });
+    ctx.stroke();
+  }
+}
+function tableRow(body, cells) {
+  const tr = document.createElement('tr');
+  for (const value of cells) {
+    const td = document.createElement('td');
+    if (value instanceof HTMLElement) td.append(value);
+    else td.textContent = value;
+    tr.append(td);
+  }
+  get(body).append(tr);
+}
+for (const [key, name] of Object.entries(names)) {
+  const metric = data.metrics[key];
+  tableRow('comparison', [name, pct(metric.total_return), pct(metric.vol),
+    decimal(metric.sharpe), pct(metric.drawdown)]);
+}
+const yearEnds = new Map();
+for (const row of data.series) yearEnds.set(row.date.slice(0, 4), row);
+let start = {net: 100, SPY: 100, QQQ: 100};
+const annual = [];
+for (const [year, end] of yearEnds) {
+  const complete = start.date && end.date >= year + '-12-28';
+  annual.push([year + (complete ? '' : ' (partial)'), ...['net', 'SPY', 'QQQ']
+    .map(key => pct(end[key] / start[key] - 1))]);
+  start = end;
+}
+for (const row of annual.reverse()) tableRow('annual', row);
+for (const [name, weight] of [...segments].sort((a,b) => b[1] - a[1])) {
+  get('segment').add(new Option(name, name));
+  tableRow('segments', [name, pct(weight)]);
+}
+for (const row of data.rebalances.slice(-5).reverse()) {
+  tableRow('rebalances', [row.reference_date, row.execution_date, pct(row.traded_notional)]);
+}
+function showTargets() {
+  get('targets').replaceChildren();
+  for (const row of data.targets) {
+    if (get('segment').value && get('segment').value !== row.segment) continue;
+    let source = row.available_date || '—';
+    if (row.source_filing && row.source_filing.startsWith('https://www.sec.gov/Archives/edgar/')) {
+      const link = document.createElement('a');
+      link.href = row.source_filing;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = row.available_date;
+      source = link;
+    }
+    tableRow('targets', [row.ticker, row.segment, pct(row.target_weight), decimal(row.score),
+      decimal(row.exposure), decimal(row.attention), decimal(row.acceleration),
+      '$' + decimal(row.adv20 / 1e6) + 'm', source]);
+  }
+}
+get('download').addEventListener('click', () => {
+  const keys = Object.keys(data.targets[0]);
+  const cell = input => {
+    const value = String(input);
+    const safe = typeof input === 'string' && /^[\s]*[=+\-@]/.test(value) ? "'" + value : value;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const csv = [keys.join(','), ...data.targets.map(row => keys.map(key => cell(row[key])).join(','))].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'targets-' + data.targets[0].reference_date + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+get('segment').addEventListener('change', showTargets);
+get('window').addEventListener('change', draw);
+new ResizeObserver(draw).observe(chart);
+showTargets();
+</script>
+</body>
+</html>
