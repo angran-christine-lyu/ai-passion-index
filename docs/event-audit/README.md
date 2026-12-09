@@ -34,3 +34,5 @@ python evaluate_filing_audit.py --input inputs/public
 ```
 
 See the [audit protocol](PROTOCOL.md) for timing and cost assumptions.
+
+[Run the prospective purchase-commitment registry](PROSPECTIVE.md).
