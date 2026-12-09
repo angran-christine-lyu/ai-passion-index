@@ -1,0 +1,35 @@
+name: Scan prospective SEC filings
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prospective-sec-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan eight issuers
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo '::error::Set the SEC_USER_AGENT repository secret to a project name and contact email.'
+            exit 1
+          fi
+          python3 prospective_events.py --db "$RUNNER_TEMP/forward.sqlite" scan
+          python3 prospective_events.py --db "$RUNNER_TEMP/forward.sqlite" report > "$RUNNER_TEMP/sec-candidates.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sec-candidates
+          path: ${{ runner.temp }}/sec-candidates.json
+          retention-days: 30
