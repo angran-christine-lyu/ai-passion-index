@@ -57,7 +57,7 @@ def evaluate(event, prices, groups, dates, window):
                    horizon=horizon, peers="|".join(peers), peer_mean_distance=mean(distances[p] for p in peers),
                    beta_gap=beta_gap)
         if i + horizon >= len(dates) or any(dates[i+horizon] not in prices[t]
-                                            for t in [ticker, *peers]):
+                                            for t in [ticker, "QQQ", *peers]):
             results.append(dict(row, exit_date="", status="pending_or_missing_exit", issuer_return="",
                                 peer_return="", qqq_return="", beta_adjusted_active="", net_active_cost_stress=""))
             continue
